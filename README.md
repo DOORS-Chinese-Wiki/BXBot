@@ -1,21 +1,38 @@
+<div align="center">
+
 # BXBot
 
-把指定 X/Twitter 账号的新推文翻译成中文，并按内容类型同步到 B 站：
+**Translate X (Twitter) posts into Chinese and sync them to Bilibili**
 
-- 纯文字推文发布为 B 站文字动态。
-- 图片推文发布为 B 站图文动态。
-- 视频推文投稿为 B 站视频，默认标记为转载并附原推链接。
-- 使用 OpenAI 兼容接口完成翻译和内容过滤。
-- 不依赖付费 Twitter API。
+**English** | [简体中文](README_zh-CN.md)
 
-## 环境要求
+[![License](https://img.shields.io/badge/License-CC%20BY--SA%204.0-B96C00?style=flat-square)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-2F1B15?style=flat-square)](#quick-start)
+[![Platform](https://img.shields.io/badge/Platform-Win%20%7C%20Linux%20%7C%20macOS-5C3A21?style=flat-square)](#quick-start)
 
-- Python 3.11+
-- Windows、Linux 或 macOS
-- 可用的 B 站账号、X cookies（可选）和 LLM 接口
-- ffmpeg（可选，用于生成视频封面）
+[Features](#features) · [Quick Start](#quick-start) · [Commands](#commands) · [Configuration](#configuration) · [License](#license)
 
-## 快速开始
+</div>
+
+<br>
+
+## Features
+
+- Text-only posts are published as Bilibili text dynamics.
+- Image posts are published as Bilibili image dynamics.
+- Video posts are uploaded as Bilibili videos, marked as reposts with the original tweet link.
+- Uses an OpenAI-compatible API for translation and content filtering.
+- Does not require the paid Twitter API.
+
+```text
+Fetch X posts -> Filter -> LLM translate & classify -> Download media -> Publish to Bilibili -> SQLite dedupe
+```
+
+The first run only records the current cursor without backfilling history. Failed publishes are retried automatically, and polling pauses briefly if Bilibili triggers rate limits.
+
+## Quick Start
+
+Requires **Python 3.11+**, a Bilibili account, an LLM API key, and optionally X cookies and `ffmpeg` (for video covers).
 
 ```powershell
 python -m venv .venv
@@ -23,7 +40,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m bxbot init
 ```
 
-编辑 `config.yaml`，填写要同步的 X 账号；编辑 `.env`，填写 `LLM_API_KEY`。然后完成登录和自检：
+Set the target X account in `config.yaml` and `LLM_API_KEY` in `.env`, then sign in and run diagnostics:
 
 ```powershell
 .\.venv\Scripts\python.exe -m bxbot login-bili
@@ -31,76 +48,72 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m bxbot doctor
 ```
 
-先试跑一轮，不会实际发布：
+Test a single pass without publishing:
 
 ```powershell
 .\.venv\Scripts\python.exe -m bxbot once --dry-run
 ```
 
-确认无误后运行：
+Start continuous polling:
 
 ```powershell
+# Windows
 run.bat
+
+# Linux / macOS
+.venv/bin/python -m bxbot run
 ```
 
-Linux 或 macOS 使用 `.venv/bin/python -m bxbot run`。
+## Commands
 
-## 常用命令
+| Command | Purpose |
+| :--- | :--- |
+| `python -m bxbot init` | Generate `config.yaml`, `.env`, and `data/` |
+| `python -m bxbot login-bili` | Sign in to Bilibili via QR code |
+| `python -m bxbot login-x` | Import X cookies |
+| `python -m bxbot doctor` | Check config, LLM connectivity, credentials, and SQLite state |
+| `python -m bxbot once --dry-run` | Run one pass without publishing |
+| `python -m bxbot once --tweet-id ID` | Replay a specific tweet |
+| `python -m bxbot run` | Poll continuously on the configured interval |
 
-| 命令 | 作用 |
-| --- | --- |
-| `python -m bxbot init` | 生成 `config.yaml`、`.env` 和 `data/` |
-| `python -m bxbot login-bili` | 通过二维码登录 B 站 |
-| `python -m bxbot login-x` | 导入 X cookies |
-| `python -m bxbot doctor` | 检查配置、LLM、账号凭证和状态库 |
-| `python -m bxbot once --dry-run` | 执行一轮但不发布 |
-| `python -m bxbot once --tweet-id ID` | 回放指定推文 |
-| `python -m bxbot run` | 按配置间隔持续轮询 |
+## Configuration
 
-## 配置
+See `config.example.yaml` for the full template. Secrets belong in `.env` (`config.yaml`, `.env`, and `data/` are gitignored).
 
-主要配置项如下，完整模板见 `config.example.yaml`。
+<details>
+<summary>Key configuration options, tests & repository structure</summary>
 
-- `target.handle`：目标 X 账号，不带 `@`。
-- `twitter.backend_order`：抓取后端及降级顺序。
-- `twitter.proxy`：访问 X 不稳定时使用的代理。
-- `llm.*`：OpenAI 兼容接口、模型和翻译失败策略。
-- `filter.*`：关键词和 LLM 内容过滤规则。
-- `translate.mode`：仅译文、仅原文或双语。
-- `bilibili.*`：分区、标签、发布间隔和单轮上限。
-- `poll.interval_seconds`：轮询间隔，默认 600 秒。
+### Key Options
 
-密钥应放在 `.env` 中。`config.yaml`、`.env` 和 `data/` 已被 Git 忽略。
+| Key | Description |
+| :--- | :--- |
+| `target.handle` | Target X account handle without `@` |
+| `twitter.backend_order` | Fetcher backends and fallback order |
+| `twitter.proxy` | Proxy used when X access is unstable |
+| `llm.*` | OpenAI-compatible endpoint, model, and fallback policy |
+| `filter.*` | Keyword and LLM content filtering rules |
+| `translate.mode` | Translated only, original only, or bilingual |
+| `bilibili.*` | Video category, tags, publish interval, and per-run cap |
+| `poll.interval_seconds` | Polling interval in seconds (default `600`) |
 
-## 工作流程
-
-```text
-抓取 X 推文 -> 过滤 -> LLM 翻译与判断 -> 下载媒体 -> 发布到 B 站 -> SQLite 去重
-```
-
-首次运行只建立推文水位，不回填历史。发布失败会重试，遇到 B 站风控会暂停一段时间。
-
-## 开发与测试
+### Tests & Structure
 
 ```powershell
 $env:PYTHONUTF8 = "1"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-项目目录：
-
 ```text
-bxbot/      主程序
-tests/      单元测试
-docs/       B 站接口参考文档
+bxbot/      Main application
+tests/      Unit tests
+docs/       Bilibili API reference docs
 ```
 
-## 注意事项
+</details>
 
-- B 站动态发布和 X 抓取都依赖非官方接口，接口调整后可能需要更新代码。
-- 搬运内容时请保留来源并遵守原作者要求、B 站规则和当地法律。
-- `bilibili-api-python` 已锁定版本，升级前请先运行测试。
+> [!NOTE]
+> Both Bilibili publishing and X fetching rely on unofficial interfaces and may need updates when upstream endpoints change. `bilibili-api-python` is version-pinned—run tests before upgrading. Always credit original authors and follow platform rules and local laws when reposting.
 
-## 许可证
+## License
 
-本项目源码采用 [CC BY-SA 4.0](LICENSE) 许可。使用、修改或分发时须保留署名，并以相同协议共享。第三方依赖及引用内容仍适用其各自的许可证。
+Released under [CC BY-SA 4.0](LICENSE). Attribution is required, and derivative works must be shared under the same license. Third-party dependencies and referenced materials remain under their respective licenses.
